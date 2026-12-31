@@ -1,0 +1,756 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ACET Face Attendance</title>
+<style>
+  :root{--bg:#0b1220;--panel:#0f172a;--line:#1e293b;--text:#e2e8f0;--mute:#94a3b8;--accent:#38bdf8;--ok:#34d399;--warn:#fbbf24;--bad:#f87171}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  header{padding:16px 20px;border-bottom:1px solid var(--line);display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
+  h1{font-size:18px;margin:0}
+  #status{font-size:13px;color:var(--mute)}
+  nav{display:flex;gap:4px;padding:12px 20px 0}
+  nav button{background:none;border:0;border-bottom:2px solid transparent;color:var(--mute);padding:8px 14px;font:inherit;cursor:pointer}
+  nav button[aria-selected=true]{color:var(--text);border-color:var(--accent)}
+  main{padding:20px;max-width:1100px;margin:auto}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px}
+  .grid{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:16px}
+  @media(max-width:800px){.grid{grid-template-columns:1fr}}
+  .stage{position:relative;background:#000;border-radius:8px;overflow:hidden;aspect-ratio:4/3}
+  .stage video,.stage canvas,.stage img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+  .row{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;align-items:center}
+  button.btn{background:var(--accent);color:#04121c;border:0;border-radius:6px;padding:8px 14px;font:inherit;font-weight:600;cursor:pointer}
+  button.btn.ghost{background:transparent;color:var(--text);border:1px solid var(--line)}
+  button.btn:disabled{opacity:.45;cursor:not-allowed}
+  button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  select,input[type=file]{background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:7px 10px;font:inherit;max-width:100%}
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line)}
+  th{color:var(--mute);font-weight:500}
+  .tag{padding:2px 8px;border-radius:99px;font-size:12px;border:1px solid var(--line)}
+  .tag.ok{color:var(--ok);border-color:var(--ok)} .tag.low{color:var(--bad);border-color:var(--bad)} .tag.mid{color:var(--warn);border-color:var(--warn)}
+  .msg{margin-top:10px;font-size:13px;color:var(--mute);min-height:20px}
+  .msg.err{color:var(--bad)} .msg.good{color:var(--ok)}
+  [hidden]{display:none!important}
+  h2{font-size:15px;margin:0 0 10px}
+  .auth-wrap{max-width:420px;margin:48px auto;padding:0 16px}
+  .field{margin-bottom:12px}
+  .field label{display:block;font-size:13px;color:var(--mute);margin-bottom:4px}
+  .field input{width:100%;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:9px 11px;font:inherit}
+  .pw-row{position:relative;display:flex;align-items:center}
+  .pw-row input{padding-right:64px}
+  .pw-toggle{position:absolute;right:6px;background:none;border:0;color:var(--accent);font-size:12px;font-weight:600;cursor:pointer;padding:4px 6px}
+  .auth-links{display:flex;justify-content:space-between;margin-top:12px;font-size:13px}
+  .link-btn{background:none;border:0;color:var(--accent);cursor:pointer;padding:0;font:inherit}
+  .user-pill{display:flex;align-items:center;gap:10px;font-size:13px;color:var(--mute)}
+  .made-by-badge{position:fixed;right:14px;bottom:14px;z-index:50;display:inline-flex;align-items:center;gap:7px;padding:5px 11px;border-radius:999px;background:rgba(15,23,42,.92);border:1px solid var(--line);color:var(--mute);font-size:11.5px;line-height:1;letter-spacing:.01em;backdrop-filter:blur(6px);box-shadow:0 4px 14px rgba(0,0,0,.35);pointer-events:none;user-select:none}
+  .made-by-badge .emblem{width:14px;height:14px;display:inline-flex;align-items:center;justify-content:center;color:var(--accent);flex-shrink:0}
+  .made-by-badge strong{color:var(--text);font-weight:500}
+</style>
+</head>
+<body>
+<header>
+  <h1>ACET Face Attendance</h1>
+  <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
+    <div id="status" role="status">Loading face models…</div>
+    <div id="user-pill" class="user-pill" hidden>
+      <span id="user-email"></span>
+      <button class="btn ghost" id="btn-logout" style="padding:4px 10px;font-size:12px">Sign out</button>
+    </div>
+  </div>
+</header>
+
+<!-- AUTH VIEW -->
+<div id="auth-view" class="auth-wrap">
+  <div class="panel">
+    <h2 id="auth-title" style="font-size:18px;margin-bottom:14px">Sign in</h2>
+    <form id="auth-form">
+      <div class="field">
+        <label for="auth-email">Email</label>
+        <input type="email" id="auth-email" required placeholder="faculty@acet.edu.in" autocomplete="email">
+      </div>
+      <div class="field" id="pw-field">
+        <label for="auth-password">Password</label>
+        <div class="pw-row">
+          <input type="password" id="auth-password" minlength="6" placeholder="Minimum 6 characters" autocomplete="current-password">
+          <button type="button" class="pw-toggle" id="btn-toggle-pw" aria-label="Show password">Show</button>
+        </div>
+      </div>
+      <button type="submit" class="btn" id="auth-submit" style="width:100%;margin-top:4px">Sign in</button>
+    </form>
+    <div class="msg" id="auth-msg"></div>
+    <div class="auth-links">
+      <button type="button" class="link-btn" id="link-mode">Create account</button>
+      <button type="button" class="link-btn" id="link-forgot">Forgot password?</button>
+    </div>
+  </div>
+</div>
+
+<!-- APP SHELL -->
+<div id="app-shell" hidden>
+<nav role="tablist">
+  <button role="tab" data-tab="take" aria-selected="true">Take attendance</button>
+  <button role="tab" data-tab="enroll" aria-selected="false">Enroll faces</button>
+  <button role="tab" data-tab="records" aria-selected="false">Records</button>
+</nav>
+
+<main>
+  <!-- TAKE ATTENDANCE -->
+  <section id="tab-take" class="grid">
+    <div class="panel">
+      <div class="stage"><video id="cam" autoplay muted playsinline></video><canvas id="overlay"></canvas></div>
+      <div class="row">
+        <button class="btn" id="btn-start" disabled>Start camera</button>
+        <button class="btn ghost" id="btn-stop" disabled>Stop camera</button>
+      </div>
+      <div class="msg" id="take-msg">Enroll at least one face first, then start the camera.</div>
+    </div>
+    <div class="panel">
+      <h2>Present today (<span id="today-date"></span>)</h2>
+      <table><thead><tr><th>USN</th><th>Name</th><th>Time</th></tr></thead><tbody id="today-body"></tbody></table>
+      <div class="row"><button class="btn ghost" id="btn-clear-today">Clear today</button></div>
+    </div>
+  </section>
+
+  <!-- ENROLL -->
+  <section id="tab-enroll" class="grid" hidden>
+    <div class="panel">
+      <h2>Add a face</h2>
+      <div class="row" style="margin-top:0">
+        <div>
+          <label for="enroll-usn">USN</label><br>
+          <select id="enroll-usn"></select>
+        </div>
+        <div style="flex:1;min-width:160px">
+          <label for="enroll-name">Student Name</label><br>
+          <input type="text" id="enroll-name" placeholder="Enter student name" style="width:100%;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:7px 10px;font:inherit">
+        </div>
+      </div>
+      <div class="row">
+        <input type="file" id="enroll-file" accept="image/*">
+        <button class="btn ghost" id="btn-snap">Use camera snapshot</button>
+      </div>
+      <div class="stage" style="margin-top:12px">
+        <video id="enroll-cam" autoplay muted playsinline hidden></video>
+        <img id="enroll-preview" alt="Enrollment preview" hidden>
+      </div>
+      <div class="row">
+        <button class="btn" id="btn-capture" hidden>Capture</button>
+        <button class="btn" id="btn-save-face" disabled>Save face</button>
+      </div>
+      <div class="msg" id="enroll-msg">Use a clear, front-facing photo. Add 2–3 photos per student for better matching.</div>
+    </div>
+    <div class="panel">
+      <h2>Enrolled students</h2>
+      <table><thead><tr><th>USN</th><th>Name</th><th>Photos</th><th></th></tr></thead><tbody id="enrolled-body"></tbody></table>
+    </div>
+  </section>
+
+  <!-- RECORDS -->
+  <section id="tab-records" hidden>
+    <div class="panel">
+      <h2>Attendance summary</h2>
+      <table><thead><tr><th>USN</th><th>Name</th><th>Attended</th><th>%</th></tr></thead><tbody id="records-body"></tbody></table>
+      <div class="row">
+        <button class="btn" id="btn-csv">Download CSV</button>
+        <button class="btn ghost" id="btn-reset">Reset all saved data</button>
+      </div>
+    </div>
+  </section>
+</main>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.13/dist/face-api.js"></script>
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getAnalytics } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-analytics.js";
+import {
+  getAuth,
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
+  sendPasswordResetEmail,
+  signOut,
+  onAuthStateChanged,
+} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import {
+  getFirestore,
+  doc,
+  setDoc,
+  deleteDoc,
+  collection,
+  onSnapshot,
+} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+// ---------- Firebase init ----------
+const firebaseConfig = {
+  apiKey: "AIzaSyBmUtnG3yJpGUycJgORyimq4-ue3T1qT3g",
+  authDomain: "face-attendence-d4362.firebaseapp.com",
+  projectId: "face-attendence-d4362",
+  storageBucket: "face-attendence-d4362.firebasestorage.app",
+  messagingSenderId: "685175233072",
+  appId: "1:685175233072:web:9869ac35d5495c19222bf5",
+  measurementId: "G-RFFDFHQTMR",
+};
+
+const app = initializeApp(firebaseConfig);
+try { getAnalytics(app); } catch {}
+const auth = getAuth(app);
+const db = getFirestore(app);
+const appId = 'face-attendence-d4362';
+
+(() => {
+  // ---------- Config & data ----------
+  const MODEL_URL = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.13/model/';
+  const MATCH_THRESHOLD = 0.5;   // lower = stricter
+  const SCAN_MS = 700;
+  const LOCAL_KEY_PREFIX = 'acet_face_attendance_v10_';
+
+  // USNs 1DI24IS001 – 1DI24IS028
+  const USNS = Array.from({ length: 28 }, (_, i) => `1DI24IS${String(i + 1).padStart(3, '0')}`);
+
+  const $ = id => document.getElementById(id);
+  const todayStr = () => new Date().toISOString().slice(0, 10);
+  const getName = usn => (state.names[usn] || '').trim();
+  const byId = usn => ({ id: usn, name: getName(usn) });
+
+  const state = {
+    user: null,
+    authMode: 'signin',
+    modelsReady: false,
+    names: {},         // { usn: string }
+    descriptors: {},   // { usn: number[][] }
+    logs: [],          // [{ id, date, usn, time }]
+    matcher: null,
+    stream: null,
+    timer: null,
+    pending: null,     // Float32Array awaiting save
+    enrollStream: null,
+  };
+
+  // ---------- Safe localStorage fallback ----------
+  function saveLocalCache() {
+    if (!state.user) return;
+    try {
+      localStorage.setItem(LOCAL_KEY_PREFIX + state.user.uid, JSON.stringify({
+        names: state.names,
+        descriptors: state.descriptors,
+        logs: state.logs,
+      }));
+    } catch {}
+  }
+
+  function loadLocalCache(uid) {
+    try {
+      const raw = localStorage.getItem(LOCAL_KEY_PREFIX + uid);
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') {
+        state.names = parsed.names || {};
+        state.descriptors = parsed.descriptors || {};
+        state.logs = Array.isArray(parsed.logs) ? parsed.logs : [];
+      }
+    } catch {}
+  }
+
+  // ---------- Cloud DB helpers (Firestore) ----------
+  let unsubStudents = null;
+  let unsubLogs = null;
+
+  function detachListeners() {
+    if (unsubStudents) { unsubStudents(); unsubStudents = null; }
+    if (unsubLogs) { unsubLogs(); unsubLogs = null; }
+  }
+
+  function studentsCol(uid) {
+    return collection(db, 'artifacts', appId, 'users', uid, 'students');
+  }
+  function logsCol(uid) {
+    return collection(db, 'artifacts', appId, 'users', uid, 'logs');
+  }
+
+  function attachListeners() {
+    detachListeners();
+    if (!state.user) return;
+    const uid = state.user.uid;
+    loadLocalCache(uid);
+    renderEnrolled(); renderToday(); renderRecords();
+
+    unsubStudents = onSnapshot(studentsCol(uid), snap => {
+      const names = {}, descriptors = {};
+      snap.forEach(docSnap => {
+        const d = docSnap.data();
+        const usn = d.usn || docSnap.id;
+        if (d.name) names[usn] = d.name;
+        if (d.descriptors_json) {
+          try { descriptors[usn] = JSON.parse(d.descriptors_json); } catch {}
+        }
+      });
+      state.names = names;
+      state.descriptors = descriptors;
+      saveLocalCache();
+      renderEnrolled(); renderToday(); renderRecords();
+    }, err => console.error('Students listener error:', err));
+
+    unsubLogs = onSnapshot(logsCol(uid), snap => {
+      state.logs = snap.docs.map(docSnap => {
+        const d = docSnap.data();
+        return { id: docSnap.id, date: d.date, usn: d.usn, time: d.time };
+      });
+      saveLocalCache();
+      renderToday(); renderRecords();
+    }, err => console.error('Logs listener error:', err));
+  }
+
+  async function saveStudentDoc(usn) {
+    saveLocalCache();
+    if (!state.user) return;
+    await setDoc(doc(studentsCol(state.user.uid), usn), {
+      usn,
+      name: state.names[usn] || '',
+      descriptors_json: JSON.stringify(state.descriptors[usn] || []),
+      updated_at: new Date().toISOString(),
+    });
+  }
+
+  async function deleteStudentDoc(usn) {
+    saveLocalCache();
+    if (!state.user) return;
+    await deleteDoc(doc(studentsCol(state.user.uid), usn));
+  }
+
+  async function saveLogDoc(entry) {
+    saveLocalCache();
+    if (!state.user) return;
+    const docId = `${entry.date}_${entry.usn}`;
+    await setDoc(doc(logsCol(state.user.uid), docId), {
+      id: docId,
+      date: entry.date,
+      usn: entry.usn,
+      time: entry.time,
+    });
+  }
+
+  async function deleteLogDoc(docId) {
+    saveLocalCache();
+    if (!state.user) return;
+    await deleteDoc(doc(logsCol(state.user.uid), docId));
+  }
+
+  // ---------- Auth UI ----------
+  function setAuthMsg(text, cls = '') {
+    const m = $('auth-msg'); m.textContent = text; m.className = 'msg ' + cls;
+  }
+
+  function setAuthMode(mode) {
+    state.authMode = mode;
+    setAuthMsg('');
+    if (mode === 'signin') {
+      $('auth-title').textContent = 'Sign in';
+      $('auth-submit').textContent = 'Sign in';
+      $('pw-field').hidden = false;
+      $('auth-password').required = true;
+      $('auth-password').autocomplete = 'current-password';
+      $('link-mode').textContent = 'Create account';
+      $('link-forgot').hidden = false;
+    } else if (mode === 'signup') {
+      $('auth-title').textContent = 'Create account';
+      $('auth-submit').textContent = 'Sign up';
+      $('pw-field').hidden = false;
+      $('auth-password').required = true;
+      $('auth-password').autocomplete = 'new-password';
+      $('link-mode').textContent = 'Back to sign in';
+      $('link-forgot').hidden = true;
+    } else {
+      $('auth-title').textContent = 'Reset password';
+      $('auth-submit').textContent = 'Send reset email';
+      $('pw-field').hidden = true;
+      $('auth-password').required = false;
+      $('link-mode').textContent = 'Back to sign in';
+      $('link-forgot').hidden = true;
+    }
+  }
+
+  $('btn-toggle-pw').addEventListener('click', () => {
+    const inp = $('auth-password');
+    const showing = inp.type === 'text';
+    inp.type = showing ? 'password' : 'text';
+    $('btn-toggle-pw').textContent = showing ? 'Show' : 'Hide';
+    $('btn-toggle-pw').setAttribute('aria-label', showing ? 'Show password' : 'Hide password');
+  });
+
+  $('link-mode').addEventListener('click', () => {
+    setAuthMode(state.authMode === 'signin' ? 'signup' : 'signin');
+  });
+
+  $('link-forgot').addEventListener('click', () => setAuthMode('forgot'));
+
+  $('auth-form').addEventListener('submit', async e => {
+    e.preventDefault();
+    const email = $('auth-email').value.trim();
+    const password = $('auth-password').value;
+    $('auth-submit').disabled = true;
+    setAuthMsg('Please wait…');
+    try {
+      if (state.authMode === 'signin') {
+        await signInWithEmailAndPassword(auth, email, password);
+      } else if (state.authMode === 'signup') {
+        await createUserWithEmailAndPassword(auth, email, password);
+      } else {
+        await sendPasswordResetEmail(auth, email);
+        setAuthMsg('Password reset link sent to your email.', 'good');
+      }
+    } catch (err) {
+      setAuthMsg(err.message || 'Authentication failed.', 'err');
+    } finally {
+      $('auth-submit').disabled = false;
+    }
+  });
+
+  $('btn-logout').addEventListener('click', async () => {
+    stopCamera();
+    stopEnrollCam();
+    detachListeners();
+    await signOut(auth);
+  });
+
+  onAuthStateChanged(auth, user => {
+    state.user = user;
+    if (user) {
+      $('auth-view').hidden = true;
+      $('app-shell').hidden = false;
+      $('user-pill').hidden = false;
+      $('user-email').textContent = user.email || user.uid;
+      attachListeners();
+    } else {
+      detachListeners();
+      state.names = {}; state.descriptors = {}; state.logs = [];
+      renderToday(); renderEnrolled(); renderRecords();
+      $('app-shell').hidden = true;
+      $('user-pill').hidden = true;
+      $('auth-view').hidden = false;
+    }
+  });
+
+  // ---------- Models ----------
+  async function loadModels() {
+    try {
+      await Promise.all([
+        faceapi.nets.ssdMobilenetv1.loadFromUri(MODEL_URL),
+        faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_URL),
+        faceapi.nets.faceRecognitionNet.loadFromUri(MODEL_URL),
+      ]);
+      state.modelsReady = true;
+      $('status').textContent = 'Models ready';
+      $('btn-start').disabled = false;
+    } catch (e) {
+      console.error(e);
+      $('status').textContent = 'Could not load face models. Check your internet connection and reload.';
+    }
+  }
+
+  // ---------- Matcher ----------
+  function buildMatcher() {
+    const labeled = Object.entries(state.descriptors)
+      .filter(([, list]) => list.length)
+      .map(([usn, list]) => new faceapi.LabeledFaceDescriptors(usn, list.map(d => new Float32Array(d))));
+    state.matcher = labeled.length ? new faceapi.FaceMatcher(labeled, MATCH_THRESHOLD) : null;
+  }
+
+  // ---------- Camera ----------
+  async function openCamera(videoEl) {
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480, facingMode: 'user' }, audio: false });
+    videoEl.srcObject = stream;
+    await new Promise(r => videoEl.onloadedmetadata = r);
+    await videoEl.play();
+    return stream;
+  }
+  const closeStream = s => s && s.getTracks().forEach(t => t.stop());
+
+  // ---------- Take attendance ----------
+  function setTakeMsg(text, cls = '') { const m = $('take-msg'); m.textContent = text; m.className = 'msg ' + cls; }
+
+  async function startCamera() {
+    if (!state.modelsReady) return;
+    buildMatcher();
+    if (!state.matcher) { setTakeMsg('No faces enrolled yet. Open "Enroll faces" first.', 'err'); return; }
+    try {
+      state.stream = await openCamera($('cam'));
+    } catch (e) {
+      setTakeMsg('Camera blocked. Allow camera access in your browser and open this page over https or localhost.', 'err');
+      return;
+    }
+    $('btn-start').disabled = true; $('btn-stop').disabled = false;
+    setTakeMsg('Scanning… multiple students can face the camera at the same time.');
+    scanLoop();
+  }
+
+  function stopCamera() {
+    clearTimeout(state.timer);
+    closeStream(state.stream); state.stream = null;
+    $('cam').srcObject = null;
+    const c = $('overlay'); c.getContext('2d').clearRect(0, 0, c.width, c.height);
+    $('btn-start').disabled = !state.modelsReady; $('btn-stop').disabled = true;
+    setTakeMsg('Camera stopped.');
+  }
+
+  async function scanLoop() {
+    if (!state.stream) return;
+    const video = $('cam'), canvas = $('overlay');
+    try {
+      const dims = { width: video.videoWidth, height: video.videoHeight };
+      faceapi.matchDimensions(canvas, dims);
+      const found = await faceapi
+        .detectAllFaces(video, new faceapi.SsdMobilenetv1Options({ minConfidence: 0.45 }))
+        .withFaceLandmarks().withFaceDescriptors();
+      const ctx = canvas.getContext('2d');
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      const results = faceapi.resizeResults(found, dims);
+      let knownCount = 0;
+      let unknownCount = 0;
+      const newlyMarked = [];
+
+      for (const f of results) {
+        const m = state.matcher.findBestMatch(f.descriptor);
+        const known = m.label !== 'unknown';
+        const s = known ? byId(m.label) : null;
+        const already = known && state.logs.some(l => l.date === todayStr() && l.usn === m.label);
+        new faceapi.draw.DrawBox(f.detection.box, {
+          label: known
+            ? `${s ? s.name || m.label : m.label} (${(1 - m.distance).toFixed(2)})${already ? ' ✓' : ''}`
+            : 'Unknown',
+          boxColor: known ? '#34d399' : '#f87171',
+        }).draw(canvas);
+
+        if (known) {
+          knownCount++;
+          if (markPresent(m.label)) newlyMarked.push(s ? s.name || m.label : m.label);
+        } else {
+          unknownCount++;
+        }
+      }
+
+      if (newlyMarked.length) {
+        setTakeMsg(`Marked present (${newlyMarked.length}): ${newlyMarked.join(', ')}`, 'good');
+      } else if (results.length) {
+        setTakeMsg(`Detected ${results.length} face(s): ${knownCount} recognized, ${unknownCount} unknown.`);
+      } else {
+        setTakeMsg('Scanning… no faces detected in frame.');
+      }
+    } catch (e) { console.error('Scan error', e); }
+    state.timer = setTimeout(scanLoop, SCAN_MS);
+  }
+
+  function markPresent(usn) {
+    const date = todayStr();
+    if (state.logs.some(l => l.date === date && l.usn === usn)) return false;
+    const entry = { date, usn, time: new Date().toLocaleTimeString() };
+    state.logs.push({ id: `${date}_${usn}`, ...entry });
+    saveLogDoc(entry).catch(e => console.error('Save log error:', e));
+    renderToday(); renderRecords();
+    return true;
+  }
+
+  // ---------- Enroll ----------
+  function setEnrollMsg(text, cls = '') { const m = $('enroll-msg'); m.textContent = text; m.className = 'msg ' + cls; }
+
+  async function detectFromElement(el) {
+    setEnrollMsg('Looking for a face…');
+    const faces = await faceapi
+      .detectAllFaces(el, new faceapi.SsdMobilenetv1Options({ minConfidence: 0.5 }))
+      .withFaceLandmarks().withFaceDescriptors();
+    if (faces.length === 0) { state.pending = null; $('btn-save-face').disabled = true; setEnrollMsg('No face found. Try a clearer, front-facing photo.', 'err'); return; }
+    if (faces.length > 1) { state.pending = null; $('btn-save-face').disabled = true; setEnrollMsg('More than one face found. Use a photo with only one student.', 'err'); return; }
+    state.pending = faces[0].descriptor;
+    $('btn-save-face').disabled = false;
+    setEnrollMsg('Face detected. Click "Save face" to enroll.', 'good');
+  }
+
+  $('enroll-file').addEventListener('change', async e => {
+    const file = e.target.files[0];
+    if (!file || !state.modelsReady) { if (!state.modelsReady) setEnrollMsg('Models are still loading.', 'err'); return; }
+    stopEnrollCam();
+    const img = $('enroll-preview'), url = URL.createObjectURL(file);
+    img.hidden = false;
+    try {
+      await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = url; });
+      await detectFromElement(img);
+    } catch (err) { console.error(err); setEnrollMsg('Could not read that image.', 'err'); }
+    finally { URL.revokeObjectURL(url); }
+  });
+
+  async function stopEnrollCam() {
+    closeStream(state.enrollStream); state.enrollStream = null;
+    $('enroll-cam').hidden = true; $('enroll-cam').srcObject = null; $('btn-capture').hidden = true;
+  }
+
+  $('btn-snap').addEventListener('click', async () => {
+    if (!state.modelsReady) { setEnrollMsg('Models are still loading.', 'err'); return; }
+    try {
+      $('enroll-preview').hidden = true;
+      $('enroll-cam').hidden = false;
+      state.enrollStream = await openCamera($('enroll-cam'));
+      $('btn-capture').hidden = false;
+      setEnrollMsg('Line up the face, then click Capture.');
+    } catch { stopEnrollCam(); setEnrollMsg('Camera blocked. Allow camera access and use https or localhost.', 'err'); }
+  });
+
+  $('btn-capture').addEventListener('click', async () => {
+    const v = $('enroll-cam');
+    const snap = document.createElement('canvas');
+    snap.width = v.videoWidth; snap.height = v.videoHeight;
+    snap.getContext('2d').drawImage(v, 0, 0);
+    const img = $('enroll-preview');
+    await new Promise(r => { img.onload = r; img.src = snap.toDataURL('image/jpeg', 0.92); });
+    stopEnrollCam();
+    img.hidden = false;
+    await detectFromElement(img);
+  });
+
+  $('btn-save-face').addEventListener('click', async () => {
+    if (!state.pending) return;
+    const usn = $('enroll-usn').value;
+    const typedName = $('enroll-name').value.trim();
+    if (!typedName && !state.names[usn]) {
+      setEnrollMsg('Please enter the student name before saving.', 'err');
+      $('enroll-name').focus();
+      return;
+    }
+    if (typedName) state.names[usn] = typedName;
+    const list = state.descriptors[usn] || (state.descriptors[usn] = []);
+    list.push(Array.from(state.pending));
+    if (list.length > 5) list.shift();           // keep the 5 most recent
+    state.pending = null; $('btn-save-face').disabled = true;
+    $('enroll-file').value = '';
+    try {
+      await saveStudentDoc(usn);
+      setEnrollMsg(`Saved. ${getName(usn) || usn} (${usn}) now has ${list.length} photo(s).`, 'good');
+    } catch (e) {
+      console.error(e);
+      setEnrollMsg('Saved locally, but cloud sync failed. Check Firestore rules.', 'err');
+    }
+    renderEnrolled(); renderToday(); renderRecords();
+  });
+
+  // ---------- Rendering ----------
+  function cell(text) { const td = document.createElement('td'); td.textContent = text; return td; }
+
+  function renderToday() {
+    const body = $('today-body'); body.replaceChildren();
+    const rows = state.logs.filter(l => l.date === todayStr());
+    if (!rows.length) { const tr = body.insertRow(); const td = tr.insertCell(); td.colSpan = 3; td.textContent = 'No one marked present yet.'; td.style.color = 'var(--mute)'; }
+    rows.forEach(l => { const tr = document.createElement('tr'); tr.append(cell(l.usn), cell(getName(l.usn) || '—'), cell(l.time)); body.append(tr); });
+  }
+
+  function renderEnrolled() {
+    const body = $('enrolled-body'); body.replaceChildren();
+    USNS.forEach(usn => {
+      const n = (state.descriptors[usn] || []).length;
+      const tr = document.createElement('tr');
+      tr.append(cell(usn), cell(getName(usn) || '—'), cell(n ? String(n) : 'Not enrolled'));
+      const td = document.createElement('td');
+      if (n) {
+        const b = document.createElement('button'); b.className = 'btn ghost'; b.textContent = 'Remove';
+        b.onclick = async () => {
+          delete state.descriptors[usn];
+          delete state.names[usn];
+          try { await deleteStudentDoc(usn); } catch (e) { console.error(e); }
+          renderEnrolled(); renderToday(); renderRecords();
+        };
+        td.append(b);
+      }
+      tr.append(td); body.append(tr);
+    });
+  }
+
+  function stats(usn) {
+    const dates = new Set(state.logs.map(l => l.date));
+    const mine = state.logs.filter(l => l.usn === usn).length;
+    const total = dates.size, attended = mine;
+    return { attended, total, pct: total ? Math.round(attended / total * 100) : 0 };
+  }
+
+  function renderRecords() {
+    const body = $('records-body'); body.replaceChildren();
+    USNS.forEach(usn => {
+      const { attended, total, pct } = stats(usn);
+      const tr = document.createElement('tr');
+      const pc = document.createElement('td'), tag = document.createElement('span');
+      tag.className = 'tag ' + (pct >= 85 ? 'ok' : pct >= 75 ? 'mid' : 'low'); tag.textContent = pct + '%'; pc.append(tag);
+      tr.append(cell(usn), cell(getName(usn) || '—'), cell(`${attended} / ${total}`), pc);
+      body.append(tr);
+    });
+  }
+
+  // ---------- CSV & reset ----------
+  $('btn-csv').addEventListener('click', () => {
+    const rows = [['USN', 'Name', 'Attended', 'Total', 'Percent']];
+    USNS.forEach(usn => { const x = stats(usn); rows.push([usn, getName(usn), x.attended, x.total, x.pct]); });
+    const csv = rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+    a.download = `attendance-${todayStr()}.csv`; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  });
+
+  $('btn-reset').addEventListener('click', async () => {
+    const usns = Object.keys(state.descriptors);
+    const logs = [...state.logs];
+    state.logs = []; state.descriptors = {}; state.names = {};
+    saveLocalCache();
+    renderToday(); renderEnrolled(); renderRecords();
+    await Promise.all([
+      ...usns.map(u => deleteStudentDoc(u).catch(() => {})),
+      ...logs.map(l => deleteLogDoc(l.id || `${l.date}_${l.usn}`).catch(() => {})),
+    ]);
+  });
+
+  $('btn-clear-today').addEventListener('click', async () => {
+    const today = todayStr();
+    const toDelete = state.logs.filter(l => l.date === today);
+    state.logs = state.logs.filter(l => l.date !== today);
+    saveLocalCache();
+    renderToday(); renderRecords();
+    await Promise.all(toDelete.map(l => deleteLogDoc(l.id || `${l.date}_${l.usn}`).catch(() => {})));
+  });
+
+  // ---------- Tabs & init ----------
+  document.querySelectorAll('nav button').forEach(b => b.addEventListener('click', () => {
+    document.querySelectorAll('nav button').forEach(x => x.setAttribute('aria-selected', x === b));
+    ['take', 'enroll', 'records'].forEach(t => $('tab-' + t).hidden = (t !== b.dataset.tab));
+    if (b.dataset.tab !== 'take' && state.stream) stopCamera();
+    if (b.dataset.tab !== 'enroll') stopEnrollCam();
+  }));
+
+  $('btn-start').addEventListener('click', startCamera);
+  $('btn-stop').addEventListener('click', stopCamera);
+
+  USNS.forEach(usn => {
+    const o = document.createElement('option');
+    o.value = usn;
+    o.textContent = usn;
+    $('enroll-usn').append(o);
+  });
+  $('enroll-usn').addEventListener('change', () => {
+    $('enroll-name').value = getName($('enroll-usn').value);
+  });
+  $('today-date').textContent = todayStr();
+  renderToday(); renderEnrolled(); renderRecords();
+
+  if (typeof faceapi === 'undefined') $('status').textContent = 'face-api failed to load. Check your internet connection.';
+  else loadModels();
+})();
+</script>
+<div class="made-by-badge" aria-label="Made by Niranjan M Bhat">
+  <span class="emblem" aria-hidden="true">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="12" cy="12" r="9"></circle>
+      <circle cx="12" cy="12" r="3" fill="currentColor"></circle>
+    </svg>
+  </span>
+  <span>Made by <strong>Niranjan M Bhat</strong></span>
+</div>
+</body>
+</html>
