@@ -1,0 +1,8 @@
+{
+  "rewrites": [
+    {
+      "source": "/",
+      "destination": "/acet_face_attendance.html"
+    }
+  ]
+}
